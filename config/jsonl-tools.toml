@@ -1,0 +1,3 @@
+# Defaults for bin/jsonl-count and bin/jsonl-head.
+default_head = 5
+skip_blank = true
