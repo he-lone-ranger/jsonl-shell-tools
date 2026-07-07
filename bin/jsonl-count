@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=../lib/jsonl_common.sh
+. "$script_dir/../lib/jsonl_common.sh"
+
+config_file="$script_dir/../config/jsonl-tools.toml"
+include_blank=0
+files=()
+
+while (($# > 0)); do
+  case $1 in
+    -c|--config)
+      (($# >= 2)) || jsonl_die 2 "missing value for $1"
+      config_file=$2
+      shift 2
+      ;;
+    --blank)
+      include_blank=1
+      shift
+      ;;
+    -h|--help)
+      printf 'usage: jsonl-count [--blank] [-c FILE] [FILE ...]\n'
+      exit 0
+      ;;
+    --)
+      shift
+      while (($# > 0)); do
+        files+=("$1")
+        shift
+      done
+      ;;
+    -*)
+      jsonl_die 2 "unknown option: $1"
+      ;;
+    *)
+      files+=("$1")
+      shift
+      ;;
+  esac
+done
+
+if [ -r "$config_file" ] && [ "$include_blank" -eq 0 ]; then
+  skip_blank=$(jsonl_config_bool "$config_file" skip_blank 1)
+else
+  skip_blank=$((1 - include_blank))
+fi
+
+count_stream() {
+  awk -v skip_blank="$skip_blank" '
+    {
+      if (skip_blank == 1 && $0 ~ /^[[:space:]]*$/) next
+      total++
+    }
+    END { print total + 0 }
+  '
+}
+
+total=0
+if ((${#files[@]} == 0)); then
+  total=$(count_stream)
+else
+  for file in "${files[@]}"; do
+    if [ "$file" = "-" ]; then
+      subtotal=$(count_stream)
+    else
+      jsonl_require_readable "$file"
+      subtotal=$(count_stream < "$file")
+    fi
+    total=$((total + subtotal))
+  done
+fi
+
+printf '%d\n' "$total"
